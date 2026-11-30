@@ -24,43 +24,6 @@ import type { DiagnosticReport } from '../main/services/diagnostics';
 import type { MiniBarDockPreference } from '../main/services/minibar-preference';
 
 export type { MiniBarDockPreference };
-import type {
-  WatchfaceItem,
-  WatchfaceListData,
-  WatchfaceSetData,
-  WatchfaceInstallData,
-  WatchfaceResult,
-} from '../main/services/watchface-service';
-import type {
-  WatchfacePreviewView,
-  WatchfacePreviewResult,
-} from '../main/services/watchface-preview-service';
-
-export type {
-  WatchfaceItem,
-  WatchfaceListData,
-  WatchfaceSetData,
-  WatchfaceInstallData,
-  WatchfaceResult,
-  WatchfacePreviewView,
-  WatchfacePreviewResult,
-};
-
-/** 表盘管理桥接（device.watchface.*：本地表盘列表 / 切换 / 本地文件安装 + 本地预览图缓存） */
-export interface WatchfaceBridge {
-  list: () => Promise<WatchfaceResult<WatchfaceListData>>;
-  set: (id: string) => Promise<WatchfaceResult<WatchfaceSetData>>;
-  install: (filePath: string) => Promise<WatchfaceResult<WatchfaceInstallData>>;
-  preview?: {
-    list: () => Promise<WatchfacePreviewResult<{ previews: Record<string, WatchfacePreviewView> }>>;
-    set: (
-      id: string,
-      filePath: string,
-    ) => Promise<WatchfacePreviewResult<{ preview: WatchfacePreviewView }>>;
-    clear: (id: string) => Promise<WatchfacePreviewResult<{ id: string }>>;
-  };
-}
-
 /** 快应用原生安装 RPC 桥接接口（阶段契约：仅定义类型边界） */
 export interface AppInstallBridge {
   prepare: (req: InstallPrepareRequest) => Promise<InstallPrepareResult>;
@@ -246,9 +209,7 @@ export interface PulseBridge {
   }>;
   /** 快应用原生安装协议契约（阶段契约：仅暴露类型边界，未绑定真实 IPC） */
   appInstall?: AppInstallBridge;
-  /** 表盘管理（device.watchface.*，主进程统一错误形状） */
   quickApps: { list: () => Promise<{apps: {package_name: string; app_name?: string; version_code: number; can_remove: boolean}[]}>; remove: (packageName: string) => Promise<unknown> };
-  watchface?: WatchfaceBridge;
 }
 
 declare global {

@@ -225,56 +225,6 @@ test('one to three agents keep stable anchors through all dock transitions', () 
   }
 });
 
-test('manual API configuration uses the normal IPC path and removes credentials with the Agent', async () => {
-  const app = runtime();
-  try {
-    app.invoke('minibar:set-settings', {
-      customAgents: [
-        {
-          id: 'custom-api',
-          name: 'API',
-          icon: 'custom',
-          color: '#BE9AF0',
-          source: 'api',
-        },
-      ],
-      visibleAgents: ['custom-api'],
-    });
-    app.invoke('minibar:configure-api', {
-      id: 'custom-api',
-      endpoint: 'https://quota.example/balance',
-      apiKey: 'test-private-key',
-      template: 'json',
-      remainingPath: 'balance',
-      unit: 'USD',
-      confirmedOrigin: 'https://quota.example',
-    });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(
-      app.invoke('minibar:get-state').customQuotas['custom-api'].plans[0]
-        .remaining,
-      42,
-    );
-    assert.equal(
-      app.invoke('minibar:get-settings').customAgents[0].apiOrigin,
-      'https://quota.example',
-    );
-    assert.ok(!JSON.stringify(app.preferences()).includes('test-private-key'));
-    app.invoke('minibar:set-settings', { customAgents: [], visibleAgents: [] });
-    assert.equal(
-      app.invoke('minibar:get-state').customQuotas['custom-api'],
-      undefined,
-    );
-    assert.ok(
-      !Buffer.from(app.preferences().manualApiSources, 'base64')
-        .toString()
-        .includes('test-private-key'),
-    );
-  } finally {
-    app.cleanup();
-  }
-});
-
 test('long dragging restores canonical dimensions and rejects hover expansion', () => {
   const app = runtime();
   try {
@@ -290,7 +240,6 @@ test('long dragging restores canonical dimensions and rejects hover expansion', 
       assert.equal(app.window.bounds.height, 66);
     }
     app.ipc.emit('minibar:drag-end', {});
-    app.invoke('minibar:set-settings', { visibleAgents: ['codex'] });
     assert.equal(app.window.bounds.width, 129);
     assert.equal(app.window.bounds.height, 66);
   } finally {
@@ -302,7 +251,6 @@ test('hover reveal stays temporary and repeated enter/leave preserves the edge l
   const app = runtime();
   try {
     app.invoke('minibar:set-settings', {
-      visibleAgents: ['codex'],
       displayMode: 'edge-tab',
     });
     const original = app.window.getBounds();
@@ -321,19 +269,16 @@ test('hover reveal stays temporary and repeated enter/leave preserves the edge l
   }
 });
 
-test('preferences migrate opacity, preserve legacy visibility and allow empty selection', () => {
+test('preferences migrate opacity and preserve legacy visibility', () => {
   const app = runtime({ visible: false, dockPreference: 'left' });
   try {
     assert.equal(
       app.invoke('minibar:get-settings', 0.5).backgroundOpacity,
       0.5,
     );
-    app.invoke('minibar:set-settings', { visibleAgents: ['codex'] });
     assert.equal(app.preferences().visible, false);
     assert.equal(app.preferences().dockPreference, 'left');
     assert.equal(app.preferences().backgroundOpacity, 0.5);
-    app.invoke('minibar:set-settings', { visibleAgents: [] });
-    assert.deepEqual(app.preferences().visibleAgents, []);
     assert.equal(
       resolveMiniBarSettings({ backgroundOpacity: Infinity }).backgroundOpacity,
       0.94,
@@ -365,66 +310,8 @@ test('a failed preference write preserves both persisted and active values', () 
   }
 });
 
-test('agent changes near the screen bottom preserve the capsule position while details fit', () => {
-  const app = runtime();
-  try {
-    app.invoke('minibar:set-settings', { visibleAgents: ['codex'] });
-    app.setCursor({ x: 1910, y: 1000 });
-    app.ipc.emit('minibar:drag-start', {});
-    app.ipc.emit('minibar:drag-end', {});
-    const initial = app.window.getBounds();
-    app.ipc.emit('minibar:set-expanded', {}, true);
-    let state = app.invoke('minibar:get-state');
-    assert.equal(app.window.bounds.y + state.dockOffset.y, initial.y);
-    assert.ok(app.window.bounds.y + app.window.bounds.height <= 1040);
-    app.invoke('minibar:set-settings', { visibleAgents: ['claude', 'codex'] });
-    state = app.invoke('minibar:get-state');
-    const logicalY = app.window.bounds.y + state.dockOffset.y;
-    assert.ok(logicalY + getMiniBarCollapsedSize('right', 2).height <= 1040);
-    app.ipc.emit('minibar:set-expanded', {}, false);
-    assert.equal(app.window.bounds.y, logicalY);
-    assert.equal(app.window.bounds.height, 248);
-  } finally {
-    app.cleanup();
-  }
-});
-
-test('unlimited custom agents persist and native viewports stay inside the display', () => {
-  const app = runtime();
-  try {
-    const customAgents = Array.from({ length: 100 }, (_, index) => ({
-      id: 'custom-' + index,
-      name: 'Agent ' + index,
-      icon: 'custom',
-      color: '#BE9AF0',
-      source: 'api',
-    }));
-    const visibleAgents = customAgents.map((agent) => agent.id);
-    app.invoke('minibar:set-settings', { customAgents, visibleAgents });
-    assert.equal(app.preferences().visibleAgents.length, 100);
-    assert.equal(app.preferences().customAgents.length, 100);
-    let state = app.invoke('minibar:get-state');
-    assert.ok(state.dockViewportCount > 3);
-    assert.ok(app.window.bounds.height <= 1040);
-    app.ipc.emit('minibar:drag-start', {});
-    app.ipc.emit('minibar:drag-end', {});
-    state = app.invoke('minibar:get-state');
-    assert.ok(state.dockViewportCount > 3);
-    assert.ok(app.window.bounds.width <= 1920);
-    assert.ok(app.window.bounds.x >= 0);
-    assert.ok(app.window.bounds.x + app.window.bounds.width <= 1920);
-    app.ipc.emit('minibar:set-expanded', {}, true);
-    assert.ok(app.window.bounds.width <= 1920);
-    app.ipc.emit('minibar:set-expanded', {}, false);
-    app.invoke('minibar:set-settings', { visibleAgents: [] });
-    assert.deepEqual(app.preferences().visibleAgents, []);
-  } finally {
-    app.cleanup();
-  }
-});
-
 test('resizing synchronizes native bounds with the compact 100 percent baseline', () => {
-  const app = runtime({visibleAgents:['codex']});
+  const app = runtime();
   try {
     assert.equal(app.invoke('minibar:get-settings').capsuleScale, 1);
     assert.equal(app.window.zoomFactor, 0.75);

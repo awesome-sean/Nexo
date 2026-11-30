@@ -5,7 +5,6 @@ import { buildDiagnosticReport, probeJson } from '../src/main/services/diagnosti
 const healthy = (patch = {}) => ({
   statusService: { ok: true },
   hookInstalled: true,
-  hookService: { ok: true },
   daemonConnected: true,
   daemonDegraded: false,
   bandConnected: true,
@@ -16,9 +15,10 @@ const healthy = (patch = {}) => ({
 
 const find = (report, id) => report.checks.find((item) => item.id === id);
 
-test('healthy observations produce nine passing checks', () => {
+test('healthy observations report the status endpoint only once', () => {
   const report = buildDiagnosticReport(healthy());
-  assert.equal(report.checks.length, 9);
+  assert.equal(report.checks.length, 8);
+  assert.equal(find(report, 'hook-service'), undefined);
   assert.equal(report.checks.every((item) => item.status === 'pass'), true);
 });
 
@@ -33,7 +33,7 @@ test('turns a status timeout into a readable failure', () => {
 });
 
 test('reports missing Hook files as a repairable failure', () => {
-  const check = find(buildDiagnosticReport(healthy({ hookInstalled: false })), 'claude-hook');
+  const check = find(buildDiagnosticReport(healthy({ hookInstalled: false })), 'codex-hook');
   assert.equal(check.status, 'fail');
   assert.match(check.nextStep, /安装 Hook/);
 });

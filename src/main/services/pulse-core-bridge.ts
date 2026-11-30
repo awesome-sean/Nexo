@@ -71,7 +71,7 @@ export class PulseCoreBridge {
   private connectTask: Promise<{ ok: boolean; error?: string; device?: unknown }> | null = null;
   private detached = false;
   private appLaunchAttempted = false;
-  private lastAppLaunchAt: number | null = null;
+  private nextAppLaunchAt = 0;
 
   constructor(private client: PulseCoreClient, getBandSettings?: () => BandSettings) {
     this.responder = new DirectFetchBridge(client, {
@@ -127,7 +127,6 @@ export class PulseCoreBridge {
       void this.refreshDaemonHealth();
     });
     c.on('disconnected', () => {
-      this.appLaunchAttempted = false;
       this.state.daemon.rpcConnected = false;
       this.state.connection = { state: 'disconnected' };
       this.push();
@@ -214,7 +213,6 @@ export class PulseCoreBridge {
   }
 
   private stopAutoConnect(): void {
-    this.appLaunchAttempted = false;
     this.autoConnect = false;
     this.connectionGeneration++;
     this.client.clearBandConnectionIntent();
@@ -242,6 +240,10 @@ export class PulseCoreBridge {
   private connectBand(reason: BandConnectionReason): Promise<{ ok: boolean; error?: string; device?: unknown }> {
     if (this.detached || !shouldConnectBand(reason, this.autoConnect)) return Promise.resolve({ ok: false, error: '当前无法连接手环' });
     if (reason === 'manual-connect') {
+      if (!this.autoConnect && this.state.connection.state !== 'connected') {
+        this.appLaunchAttempted = false;
+        this.nextAppLaunchAt = 0;
+      }
       this.autoConnect = true;
       this.retryAttempt = 0;
       if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -317,10 +319,7 @@ export class PulseCoreBridge {
     });
 
     ipcMain.handle('pulse:run-diagnostics', async () => {
-      const [statusService, hookService] = await Promise.all([
-        probeJson('http://127.0.0.1:18765/api/status'),
-        probeJson('http://127.0.0.1:18765/api/status'),
-      ]);
+      const statusService = await probeJson('http://127.0.0.1:18765/api/status');
       const limits =
         statusService.ok && statusService.data && typeof statusService.data === 'object'
           ? (statusService.data as { limits?: Record<string, unknown> }).limits
@@ -330,7 +329,6 @@ export class PulseCoreBridge {
       return buildDiagnosticReport({
         statusService,
         hookInstalled: getHookStatus().installed,
-        hookService,
         daemonConnected: this.state.daemon.rpcConnected,
         daemonDegraded: this.state.daemon.degraded,
         bandConnected: this.state.connection.state === 'connected',
@@ -349,20 +347,15 @@ export class PulseCoreBridge {
   }
 
   private openBandAppAfterConnect(): void {
-    if (this.state.connection.state !== 'connected') {
-      this.appLaunchAttempted = false;
-      return;
-    }
-    if (this.detached || this.appLaunchAttempted) return;
+    if (this.detached || this.state.connection.state !== 'connected' || this.appLaunchAttempted || Date.now() < this.nextAppLaunchAt) return;
+    // Transport recovery must not reopen a desk display that is already running on the band.
     this.appLaunchAttempted = true;
-    // A reboot or a flapping link must not create a rapid launch/reboot loop.
-    const now = Date.now();
-    if (this.lastAppLaunchAt !== null && now - this.lastAppLaunchAt < 120_000) {
-      pushError('device', '连接恢复过于频繁，已跳过本次自动打开快应用，可在手环上手动打开 Nexo。', 'warn');
-      return;
-    }
-    this.lastAppLaunchAt = now;
+    const generation = this.connectionGeneration;
     void this.client.call('device.app.launch', { package: BAND_PACKAGE }, 30_000).catch((error) => {
+      if (this.detached || generation !== this.connectionGeneration) return;
+      this.appLaunchAttempted = false;
+      // A lost confirmation can also follow a successful launch, so rate-limit retries.
+      this.nextAppLaunchAt = Date.now() + 120_000;
       pushError('device', '自动打开 Nexo 快应用失败（连接保持）: ' + (error?.message ?? error), 'warn');
     });
   }

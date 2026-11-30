@@ -64,8 +64,6 @@ export interface MinibarState {
   edgePeekActive?: boolean;
   dockOffset?: { x: number; y: number };
   minibarSettings?: import('./minibar-settings').MiniBarSettings;
-  customQuotas?: Record<string, import('./custom-agents').CustomAgentSnapshot>;
-  dockViewportCount?: number;
   /** Codex 会话检测方式，由 main 进程判定文件监听是否生效 */
   sessionDetection?: Partial<Record<AgentKind, SessionDetectionMode>>;
 }

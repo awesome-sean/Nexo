@@ -20,12 +20,6 @@ import { UPDATE_RELEASES_URL } from '../common/update-source';
 import { createMiniBarWindow, disposeMiniBar, toggleMiniBar, isMiniBarVisible, publishMiniBarState } from './minibar-window';
 import { AppInstallService, registerAppInstallIpc } from './services/app-install-service';
 import { CoreAppInstallBridge } from './services/core-app-install-bridge';
-import { WatchfaceService, registerWatchfaceIpc } from './services/watchface-service';
-import { WatchfacePreviewStore, WATCHFACE_PREVIEW_DIR_NAME } from './services/watchface-preview-store';
-import {
-  WatchfacePreviewService,
-  registerWatchfacePreviewIpc,
-} from './services/watchface-preview-service';
 import { deviceConfigService, type PairedBandDevice } from './services/device-config-service';
 import { AstroBoxImportService } from './services/astrobox-import';
 import { getCoreLocalAppData } from './services/pulse-core-client';
@@ -69,11 +63,6 @@ traffic.on('update', snapshot => { publishMiniBarState(); coreBridge.pushTraffic
 traffic.on('quit',()=>quitPulse());
 const coreAppInstallBridge = new CoreAppInstallBridge(coreClient);
 const appInstallService = new AppInstallService(coreAppInstallBridge);
-// 用户自己关联的表盘预览图缓存：只落本机 userData，不进仓库、不上传、不碰协议
-const watchfacePreviewService = new WatchfacePreviewService(
-  new WatchfacePreviewStore(path.join(app.getPath('userData'), WATCHFACE_PREVIEW_DIR_NAME)),
-);
-const watchfaceService = new WatchfaceService(coreClient, watchfacePreviewService);
 coreClient.on('daemon-spawned', (pid) => console.log('[NexoBridge] daemon 已拉起 pid=' + pid));
 coreClient.on('degraded', (info) =>
   console.warn('[NexoBridge] protocolVersion 不匹配，进入降级（继续用旧链路）:', JSON.stringify(info))
@@ -302,12 +291,6 @@ app.whenReady().then(async () => {
     if (typeof packageName !== 'string' || !/^[a-zA-Z0-9_.-]{1,255}$/.test(packageName)) throw new Error('无效应用包名');
     return coreClient.call('device.app.remove', { package: packageName }, 90_000);
   });
-  registerWatchfaceIpc(watchfaceService, ipcMain);
-  registerWatchfacePreviewIpc(watchfacePreviewService, ipcMain);
-  watchfacePreviewService.startBackgroundPreparation([
-    path.resolve(import.meta.dirname, '../../watch-face'),
-  ]);
-
   // 设备配置与已配对手环管理 IPC
   ipcMain.handle('pulse:device-config:status', () => {
     return deviceConfigService.getDeviceConfigStatus();

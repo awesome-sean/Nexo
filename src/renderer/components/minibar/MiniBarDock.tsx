@@ -1,6 +1,5 @@
 import React, { useRef } from 'react';
 import type { MinibarState } from '../../../common/types';
-import type { CustomAgentSummary } from '../../../common/custom-agents';
 import { getTrafficLightState, TRAFFIC_LABELS } from '../../../common/codex-traffic';
 import { quotaUsageColor } from '../../../common/quota-colors';
 import { CAPSULE_GUTTER, CAPSULE_THICKNESS, getTrafficCapsuleLength } from '../../../common/minibar-layout';
@@ -13,10 +12,6 @@ import { toRemainingPercent } from '../pulse/agent-quota-utils';
 import { TRAFFIC_LETTERING, TRAFFIC_HIGHLIGHTS, TRAFFIC_LIGHT_LETTERING, TRAFFIC_LIGHT_HIGHLIGHTS } from './traffic-artwork';
 
 interface Props {
-  agents: string[];
-  customAgents?: CustomAgentSummary[];
-  customQuotas?: MinibarState['customQuotas'];
-  viewportCount?: number;
   quotas?: MinibarState['quotas'];
   traffic?: MinibarState['traffic'];
   showStatusText?: boolean;
@@ -25,11 +20,9 @@ interface Props {
   opacity: number;
   appearance?: MiniBarSettings['appearance'];
   offset?: { x: number; y: number };
-  selectedAgent?: string | null;
-  pinnedAgent?: string | null;
-  onAgentClick?: (agent: string) => void;
+  detailsOpen?: boolean;
   onAgentDoubleClick?: () => void;
-  onAgentEnter?: (agent: string) => void;
+  onAgentEnter?: () => void;
   onAgentLeave?: () => void;
   onDragStart?: React.PointerEventHandler;
   onMouseEnter?: () => void;
@@ -42,7 +35,7 @@ const LIGHTS = [
   { state: 'done', lit: '#2FB33F', litRim: '#398542', shine: '#45E459' },
 ] as const;
 
-export function MiniBarDock({ quotas, traffic, showStatusText = true, interactive = true, dockSide, opacity, appearance = 'dark', offset = { x: 0, y: 0 }, selectedAgent, onAgentClick, onAgentDoubleClick, onAgentEnter, onAgentLeave, onDragStart, onMouseEnter, onMouseLeave }: Props) {
+export function MiniBarDock({ quotas, traffic, showStatusText = true, interactive = true, dockSide, opacity, appearance = 'dark', offset = { x: 0, y: 0 }, detailsOpen = false, onAgentDoubleClick, onAgentEnter, onAgentLeave, onDragStart, onMouseEnter, onMouseLeave }: Props) {
   const horizontal = isHorizontalDock(dockSide);
   const pointerStart = useRef({ x: 0, y: 0 });
   const length = getTrafficCapsuleLength(showStatusText);
@@ -67,10 +60,6 @@ export function MiniBarDock({ quotas, traffic, showStatusText = true, interactiv
     data-appearance={appearance}
     style={{ position: 'absolute', left: offset.x + CAPSULE_GUTTER, top: offset.y + CAPSULE_GUTTER, width: horizontal ? length : CAPSULE_THICKNESS, height: horizontal ? CAPSULE_THICKNESS : length }}
     onPointerDown={event => { pointerStart.current = { x: event.screenX, y: event.screenY }; onDragStart?.(event); }}
-    onClick={event => {
-      if ((event.target as Element).closest('button')) return;
-      if (Math.hypot(event.screenX - pointerStart.current.x, event.screenY - pointerStart.current.y) <= 4) onAgentClick?.('codex');
-    }}
     onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}
   >
     <svg className="nexo-traffic-art" viewBox={horizontal ? `0 0 ${svgLength} 132` : `0 0 132 ${svgLength}`} fill="none" aria-hidden="true">
@@ -89,10 +78,10 @@ export function MiniBarDock({ quotas, traffic, showStatusText = true, interactiv
       <circle cx={ringX} cy={ringY} r="43" stroke={palette.ringTrack} strokeWidth="7" />
       {remaining !== null && <circle className="nexo-traffic-quota-arc" cx={ringX} cy={ringY} r="43" stroke={ringColor} strokeWidth="7" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={circumference * (1 - remaining / 100)} transform={`rotate(-90 ${ringX} ${ringY})`} />}
     </svg>
-    <QuotaControl type={interactive ? 'button' : undefined} className="nexo-floating-agent nexo-traffic-quota-button no-drag" aria-label={interactive ? `GPT ${taskLabel}，剩余额度 ${remaining === null ? '未知' : remaining + '%'}，悬停查看详情，双击打开 ChatGPT` : undefined} aria-expanded={interactive ? selectedAgent === 'codex' : undefined} onClick={interactive ? () => onAgentClick?.('codex') : undefined}
+    <QuotaControl type={interactive ? 'button' : undefined} className="nexo-floating-agent nexo-traffic-quota-button no-drag" aria-label={interactive ? `GPT ${taskLabel}，剩余额度 ${remaining === null ? '未知' : remaining + '%'}，悬停查看详情，双击打开 ChatGPT` : undefined} aria-expanded={interactive ? detailsOpen : undefined}
       onDoubleClick={interactive ? event => { event.stopPropagation(); if (Math.hypot(event.screenX - pointerStart.current.x, event.screenY - pointerStart.current.y) <= 4) onAgentDoubleClick?.(); } : undefined}
-      onMouseEnter={interactive ? () => onAgentEnter?.('codex') : undefined} onMouseLeave={interactive ? onAgentLeave : undefined}
-      onFocus={interactive ? () => onAgentEnter?.('codex') : undefined} onBlur={interactive ? onAgentLeave : undefined}
+      onMouseEnter={interactive ? onAgentEnter : undefined} onMouseLeave={interactive ? onAgentLeave : undefined}
+      onFocus={interactive ? onAgentEnter : undefined} onBlur={interactive ? onAgentLeave : undefined}
       style={{ left: (ringX - 47) * ratio, top: (ringY - 47) * ratio, width: 94 * ratio, height: 94 * ratio }}>
       <img src={appearance === 'light' ? gptFloatingLightIcon : gptFloatingIcon} alt="" aria-hidden="true" draggable={false} style={{ width: 29 * ratio * 1.5, height: 29 * ratio * 1.5, objectFit: 'contain', display: 'block' }} />
     </QuotaControl>

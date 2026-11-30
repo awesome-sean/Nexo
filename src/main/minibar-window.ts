@@ -148,8 +148,8 @@ function saveBounds() {
   try {
     const b = minibarWin.getBounds();
     const anchor = dockAnchor ?? (currentDisplayMode === 'edge-tab'
-      ? restoreAnchorFromEdgeTab(b, currentDockSide, getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount()).height, getViewportAgentCount())
-      : calculateCollapsedBounds(b, isExpanded, currentDockSide, getViewportAgentCount()));
+      ? restoreAnchorFromEdgeTab(b, currentDockSide, getMiniBarCollapsedSize(currentDockSide, 1).height, 1)
+      : calculateCollapsedBounds(b, isExpanded, currentDockSide, 1));
     fs.writeFileSync(
       getBoundsFile(),
       JSON.stringify({
@@ -164,15 +164,6 @@ function saveBounds() {
   }
 }
 
-function getViewportAgentCount(side: DockSide = currentDockSide, count = minibarSettings.visibleAgents.length, workArea?: WorkAreaRect): number {
-  try {
-    const bounds = minibarWin?.getBounds();
-    const area = workArea ?? (bounds ? screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y }).workArea : screen.getPrimaryDisplay().workArea);
-    const capacity = isHorizontalDock(side) ? Math.floor((area.width / getMiniBarRenderScale(minibarSettings.capsuleScale) - 72) / 100) : Math.floor((area.height / getMiniBarRenderScale(minibarSettings.capsuleScale) - 60) / 72);
-    return Math.min(count, Math.max(1, capacity));
-  } catch { return count; }
-}
-
 function getDockOffset(): { x: number; y: number } {
   if (!dockAnchor || !minibarWin || minibarWin.isDestroyed()) return { x: 0, y: 0 };
   const bounds = minibarWin.getBounds();
@@ -180,7 +171,7 @@ function getDockOffset(): { x: number; y: number } {
 }
 
 function getMiniBarWindowBounds(anchor: { x: number; y: number }, expanded: boolean) {
-  const bounds = calculateWindowBoundsForState(anchor, expanded, currentDockSide, getViewportAgentCount());
+  const bounds = calculateWindowBoundsForState(anchor, expanded, currentDockSide, 1);
   if (!expanded || expandedSurface !== 'menu') return bounds;
   const scale = getMiniBarRenderScale(minibarSettings.capsuleScale);
   const area = screen.getDisplayNearestPoint(anchor).workArea;
@@ -198,7 +189,7 @@ function notifySettings(): void {
 export function updateMiniBarSettings(patch: Partial<MiniBarSettings>): MiniBarSettings {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('悬浮窗配置无效');
   const next = resolveMiniBarSettings({ ...minibarSettings, ...patch });
-  const oldSize = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+  const oldSize = getMiniBarCollapsedSize(currentDockSide, 1);
   const modeChanged = next.displayMode !== minibarSettings.displayMode;
   const closePeek = edgePeekActive && (!next.hoverReveal || modeChanged);
   const scaleChanged = next.capsuleScale !== minibarSettings.capsuleScale;
@@ -206,7 +197,7 @@ export function updateMiniBarSettings(patch: Partial<MiniBarSettings>): MiniBarS
   savePreferences({ ...next, manualApiSources: undefined });
   minibarSettings = next;
   configureMiniBarGeometry(getMiniBarRenderScale(next.capsuleScale), next.showStatusText, next.edgeGap);
-  const newSize = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+  const newSize = getMiniBarCollapsedSize(currentDockSide, 1);
   const sizeChanged = scaleChanged || oldSize.width !== newSize.width || oldSize.height !== newSize.height;
   minibarWin?.webContents.setZoomFactor(getMiniBarRenderScale(next.capsuleScale));
   if (closePeek) edgePeekActive = false;
@@ -220,7 +211,7 @@ export function updateMiniBarSettings(patch: Partial<MiniBarSettings>): MiniBarS
     if (currentDisplayMode === 'edge-tab') isExpanded = false;
     dockAnchor = clampToVisibleArea(dockAnchor.x, dockAnchor.y, newSize.width, newSize.height, false, 'full');
     const bounds = currentDisplayMode === 'edge-tab'
-      ? calculateEdgeTabBounds(dockAnchor, currentDockSide, newSize.height, getViewportAgentCount(currentDockSide, next.visibleAgents.length))
+      ? calculateEdgeTabBounds(dockAnchor, currentDockSide, newSize.height, 1)
       : getMiniBarWindowBounds(dockAnchor, isExpanded);
     const position = clampToVisibleArea(bounds.x, bounds.y, bounds.width, bounds.height, isExpanded);
     applyMiniBarBounds({ ...bounds, ...position });
@@ -277,7 +268,7 @@ export function clampToVisibleArea(
         y: currentDockSide === 'top' ? area.y : currentDockSide === 'bottom' ? area.y + area.height - h : Math.max(area.y, Math.min(y, area.y + area.height - h)),
       };
     }
-    return clampBoundsToWorkArea(x, y, w, h, currentDisplay.workArea, expanded, currentDockSide, getViewportAgentCount());
+    return clampBoundsToWorkArea(x, y, w, h, currentDisplay.workArea, expanded, currentDockSide, 1);
   } catch {
     return { x, y };
   }
@@ -302,16 +293,14 @@ function handleDragSettle(): void {
   const cursor = screen.getCursorScreenPoint();
   const targetDisplay = screen.getDisplayNearestPoint(cursor);
   const workArea = targetDisplay.workArea;
-  const side = resolveDockTarget(cursor, workArea, undefined, undefined, 1).dockSide;
-  const count = getViewportAgentCount(side, minibarSettings.visibleAgents.length, workArea);
-  const dock = resolveDockTarget(cursor, workArea, undefined, undefined, count);
+  const dock = resolveDockTarget(cursor, workArea, undefined, undefined, 1);
 
   currentDockSide = dock.dockSide;
   dockAnchor = { x: dock.x, y: dock.y };
   isExpanded = false;
-  const size = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+  const size = getMiniBarCollapsedSize(currentDockSide, 1);
   const bounds = currentDisplayMode === 'edge-tab'
-    ? calculateEdgeTabBounds(dockAnchor, currentDockSide, size.height, getViewportAgentCount())
+    ? calculateEdgeTabBounds(dockAnchor, currentDockSide, size.height, 1)
     : {
     x: dock.x,
     y: dock.y,
@@ -331,7 +320,7 @@ function startDragFollow(): void {
   const bounds = minibarWin.getBounds();
   const dragSize = currentDisplayMode === 'edge-tab'
     ? { width: bounds.width, height: bounds.height }
-    : getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+    : getMiniBarCollapsedSize(currentDockSide, 1);
   dragGrabOffset = {
     dx: cursor.x - bounds.x,
     dy: cursor.y - bounds.y,
@@ -375,18 +364,18 @@ export function setDisplayMode(mode: import('../common/types').MinibarDisplayMod
 
   const currentBounds = minibarWin.getBounds();
   if (mode === 'edge-tab') {
-    const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, isExpanded, currentDockSide, getViewportAgentCount());
+    const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, isExpanded, currentDockSide, 1);
     dockAnchor = anchor;
     isExpanded = false;
-    const size = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
-    const tabBounds = calculateEdgeTabBounds(anchor, currentDockSide, size.height, getViewportAgentCount());
+    const size = getMiniBarCollapsedSize(currentDockSide, 1);
+    const tabBounds = calculateEdgeTabBounds(anchor, currentDockSide, size.height, 1);
     currentDisplayMode = 'edge-tab';
     applyMiniBarBounds(tabBounds);
     saveBounds();
     pushState();
   } else {
-    const size = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
-    const anchor = dockAnchor ?? restoreAnchorFromEdgeTab(currentBounds, currentDockSide, size.height, getViewportAgentCount());
+    const size = getMiniBarCollapsedSize(currentDockSide, 1);
+    const anchor = dockAnchor ?? restoreAnchorFromEdgeTab(currentBounds, currentDockSide, size.height, 1);
     const fixed = clampToVisibleArea(
       anchor.x,
       anchor.y,
@@ -436,7 +425,6 @@ function pushState() {
     edgePeekActive,
     minibarSettings,
     dockOffset: { x: getDockOffset().x / getMiniBarRenderScale(minibarSettings.capsuleScale), y: getDockOffset().y / getMiniBarRenderScale(minibarSettings.capsuleScale) },
-    dockViewportCount: getViewportAgentCount(),
     sessionDetection: detectionProvider ? detectionProvider() : undefined,
   };
   for (const window of BrowserWindow.getAllWindows()) {
@@ -504,7 +492,7 @@ export function setWindowExpanded(expand: boolean, surface: 'details' | 'menu' =
   if (dragFollowTimer && expand) return;
 
   const currentBounds = minibarWin.getBounds();
-  const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, isExpanded, currentDockSide, getViewportAgentCount());
+  const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, isExpanded, currentDockSide, 1);
   dockAnchor = anchor;
   isExpanded = expand;
   expandedSurface = surface;
@@ -528,7 +516,7 @@ export function resetMiniBarDock(): void {
     isExpanded = false;
 
     const width = COLLAPSED_WIDTH;
-    const height = getMiniBarCollapsedSize('right', getViewportAgentCount()).height;
+    const height = getMiniBarCollapsedSize('right', 1).height;
     dockAnchor = clampBoundsToWorkArea(primary.workArea.x, Math.round(primary.workArea.y + Math.max(24, (primary.workArea.height - height) / 2)), width, height, primary.workArea, false, 'right', 1);
     minibarWin.setBounds({ ...dockAnchor, width, height });
     saveBounds();
@@ -583,7 +571,7 @@ export function createMiniBarWindow(
     primaryWorkArea,
     allWorkAreas,
     displayMode: currentDisplayMode,
-    agentCount: getViewportAgentCount('right'),
+    agentCount: 1,
   });
 
   currentDockSide = startup.dockSide;
@@ -591,9 +579,9 @@ export function createMiniBarWindow(
   const initH = startup.height;
   const defaultX = startup.x;
   const defaultY = startup.y;
-  const size = getMiniBarCollapsedSize(startup.dockSide, getViewportAgentCount());
+  const size = getMiniBarCollapsedSize(startup.dockSide, 1);
   dockAnchor = currentDisplayMode === 'edge-tab'
-    ? restoreAnchorFromEdgeTab(startup, startup.dockSide, size.height, getViewportAgentCount())
+    ? restoreAnchorFromEdgeTab(startup, startup.dockSide, size.height, 1)
     : { x: startup.x, y: startup.y };
 
   minibarWin = new BrowserWindow({
@@ -630,10 +618,10 @@ export function createMiniBarWindow(
   minibarWin.webContents.on('did-finish-load', () => {
     if (!minibarWin || minibarWin.isDestroyed()) return;
     minibarWin.webContents.setZoomFactor(getMiniBarRenderScale(minibarSettings.capsuleScale));
-    const size = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+    const size = getMiniBarCollapsedSize(currentDockSide, 1);
     const anchor = dockAnchor ?? { x: defaultX, y: defaultY };
     const bounds = currentDisplayMode === 'edge-tab'
-      ? calculateEdgeTabBounds(anchor, currentDockSide, size.height, getViewportAgentCount())
+      ? calculateEdgeTabBounds(anchor, currentDockSide, size.height, 1)
       : getMiniBarWindowBounds(anchor, isExpanded);
     const position = clampToVisibleArea(bounds.x, bounds.y, bounds.width, bounds.height, isExpanded);
     applyMiniBarBounds({ ...bounds, ...position });
@@ -684,7 +672,6 @@ export function createMiniBarWindow(
           x: getDockOffset().x / getMiniBarRenderScale(minibarSettings.capsuleScale),
           y: getDockOffset().y / getMiniBarRenderScale(minibarSettings.capsuleScale),
         },
-        dockViewportCount: getViewportAgentCount(),
         sessionDetection: detectionProvider ? detectionProvider() : undefined,
       };
     });
@@ -720,8 +707,8 @@ export function createMiniBarWindow(
     if (isExpanded) {
       isExpanded = false;
       const currentBounds = minibarWin.getBounds();
-      const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, true, currentDockSide, getViewportAgentCount());
-      const size = getMiniBarCollapsedSize(currentDockSide, getViewportAgentCount());
+      const anchor = dockAnchor ?? calculateCollapsedBounds(currentBounds, true, currentDockSide, 1);
+      const size = getMiniBarCollapsedSize(currentDockSide, 1);
       minibarWin.setBounds({
         x: anchor.x,
         y: anchor.y,

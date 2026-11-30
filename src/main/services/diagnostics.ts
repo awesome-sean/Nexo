@@ -38,7 +38,6 @@ export async function probeJson(
 export interface DiagnosticObservation {
   statusService: ProbeResult;
   hookInstalled: boolean;
-  hookService: ProbeResult;
   daemonConnected: boolean;
   daemonDegraded: boolean;
   bandConnected: boolean;
@@ -53,11 +52,8 @@ const pass = (id: string, label: string, summary: string): DiagnosticCheck => ({
   summary,
 });
 
-export function describeProbeFailure(
-  service: 'status' | 'hook',
-  error = '',
-): Pick<DiagnosticCheck, 'summary' | 'nextStep'> {
-  const name = service === 'status' ? '状态服务' : 'Hook 服务';
+function describeProbeFailure(error = ''): Pick<DiagnosticCheck, 'summary' | 'nextStep'> {
+  const name = '状态服务';
   if (/timeout|timedout|aborted/i.test(error)) {
     return { summary: `${name}响应超时。`, nextStep: '请重启 Nexo；如果仍然失败，请检查本地端口是否被占用。' };
   }
@@ -73,7 +69,7 @@ export function buildDiagnosticReport(input: DiagnosticObservation): DiagnosticR
   checks.push(
     input.statusService.ok
       ? pass('status-service', 'Nexo 状态服务', '本地状态接口响应正常。')
-      : { id: 'status-service', label: 'Nexo 状态服务', status: 'fail', ...describeProbeFailure('status', input.statusService.error) },
+      : { id: 'status-service', label: 'Nexo 状态服务', status: 'fail', ...describeProbeFailure(input.statusService.error) },
   );
   checks.push(
     input.hookInstalled
@@ -85,11 +81,6 @@ export function buildDiagnosticReport(input: DiagnosticObservation): DiagnosticR
           summary: 'Hook 未安装或转发脚本缺失。',
           nextStep: '请前往“设置与维护”安装 Hook，然后在 Codex 中运行 /hooks 并信任配置。',
         },
-  );
-  checks.push(
-    input.hookService.ok
-      ? pass('hook-service', 'Hook 接收服务', 'Codex 状态服务响应正常。')
-      : { id: 'hook-service', label: 'Hook 接收服务', status: 'fail', ...describeProbeFailure('hook', input.hookService.error) },
   );
   checks.push(
     input.daemonConnected

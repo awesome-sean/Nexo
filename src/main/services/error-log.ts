@@ -1,4 +1,4 @@
-import { userFacingError } from '../../common/user-facing-error';
+import { userFacingError } from '../../common/user-facing-error.ts';
 /**
  * 主进程统一错误环形缓冲（阶段 5 诊断屏「最近异常日志」数据源）。
  * 各服务（额度抓取 / Nexo 设备服务 客户端 / 装包）往里推，UI 订阅推送。

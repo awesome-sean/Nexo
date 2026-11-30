@@ -152,18 +152,5 @@ contextBridge.exposeInMainWorld('pulse', {
       return () => ipcRenderer.removeListener('pulse:app-install-progress', subscription);
     },
   },
-  // 表盘管理（device.watchface.*，已真机验证的本地表盘列表 / 切换 / 安装）
   quickApps: { list: () => invoke('nexo:apps:list'), remove: (packageName: string) => invoke('nexo:apps:remove', packageName) },
-  watchface: {
-    list: () => invoke('pulse:watchface:list'),
-    set: (id: string) => invoke('pulse:watchface:set', { id }),
-    install: (filePath: string) => invoke('pulse:watchface:install', { filePath }),
-    // 本地预览图缓存（用户自己关联的图片，只存在本机 userData）
-    preview: {
-      list: () => invoke('pulse:watchface:preview:list'),
-      set: (id: string, filePath: string) =>
-        invoke('pulse:watchface:preview:set', { id, filePath }),
-      clear: (id: string) => invoke('pulse:watchface:preview:clear', { id }),
-    },
-  },
 });

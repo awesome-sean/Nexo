@@ -2,7 +2,7 @@
  * 「运行诊断」（对照 Diagnostics 页）：活体检检 + 一键完整诊断。
  *
  * 数据：
- * - 检查项来自主进程 diagnostics.ts 的 pass()/warn()/fail() 返回体（9 项）
+ * - 检查项来自主进程 diagnostics.ts
  * - daemon 健康：pulse-core-bridge 快照；错误日志：主进程 error-log 环形缓冲
  */
 import React, { useCallback, useState } from 'react';

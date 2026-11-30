@@ -3,7 +3,6 @@ import { Sliders, EyeOff, ChevronLeft, Sun, Moon } from 'lucide-react';
 import type { MinibarState } from '../../../common/types';
 import { useMiniBarSettings } from '../../hooks/useMiniBarSettings';
 import { MiniBarDock } from './MiniBarDock';
-import { visibleAgentConfigs } from './agent-config';
 import { MiniBarDetails } from './MiniBarDetails';
 import { MiniBarEdge } from './MiniBarEdge';
 import { MINIBAR_PALETTES } from './minibar-palette';
@@ -18,15 +17,14 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
   const [state, setState] = useState<MinibarState | null>(null);
   const stateRef = useRef<MinibarState | null>(null);
   stateRef.current = state;
-  const [hoveredAgent, setHoveredAgent] = useState<string | null>(null);
+  const [detailsHovered, setDetailsHovered] = useState(false);
 
   // 详情卡挂载与动画解耦状态（彻底解决窗口提前缩小导致的硬件裁剪闪退）
-  const [mountedAgent, setMountedAgent] = useState<string | null>(null);
+  const [detailsMounted, setDetailsMounted] = useState(false);
   const [cardVisible, setCardVisible] = useState(false);
 
   const { settings: preferences, error: preferencesError, update: updatePreferences } = useMiniBarSettings();
   const bgOpacity = preferences.backgroundOpacity;
-  const agentConfigs = visibleAgentConfigs(preferences.visibleAgents, preferences.customAgents);
   // 右键上下文菜单状态
   const [contextMenu, setContextMenu] = useState<{
     visible: boolean;
@@ -59,15 +57,8 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
   const dockAtTop = dockSide === 'top';
   const isEdgeTab = state?.displayMode === 'edge-tab';
 
-  // 详情只跟随图标悬停或键盘焦点。
-  const targetAgent = hoveredAgent;
-
   useEffect(() => {
-    if (hoveredAgent && !preferences.visibleAgents.includes(hoveredAgent)) setHoveredAgent(null);
-  }, [preferences.visibleAgents, hoveredAgent]);
-
-  useEffect(() => {
-    if (isEdgeTab) { setHoveredAgent(null); setContextMenu((menu) => ({ ...menu, visible: false })); }
+    if (isEdgeTab) { setDetailsHovered(false); setContextMenu((menu) => ({ ...menu, visible: false })); }
   }, [isEdgeTab]);
 
   // 订阅真实数据源推送
@@ -101,19 +92,19 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
   const handleOpacityChange = (newOpacity: number) => {
     void updatePreferences({ backgroundOpacity: newOpacity });
   };
-  // 动画状态机：根据 targetAgent 控制卡片挂载与淡入淡出动画
+  // 动画状态机：根据 detailsHovered 控制卡片挂载与淡入淡出动画
   // （物理窗口展开与否统一由下方单一来源 effect 决定，卡片与菜单共用一套扩宽/收起逻辑）
   useEffect(() => {
     if (isEdgeTab) {
       // 边缘标签模式下收起并卸载卡片
-      if (mountedAgent) {
-        setMountedAgent(null);
+      if (detailsMounted) {
+        setDetailsMounted(false);
         setCardVisible(false);
       }
       return;
     }
 
-    if (targetAgent) {
+    if (detailsHovered) {
       // 目标存在：立即取消正在进行的退出倒计时
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
@@ -121,31 +112,29 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
       }
 
       // 若卡片尚未挂载，先挂载卡片并触发淡入
-      if (!mountedAgent) {
-        setMountedAgent(targetAgent);
+      if (!detailsMounted) {
+        setDetailsMounted(true);
         const raf = requestAnimationFrame(() => {
           setCardVisible(true);
         });
         return () => cancelAnimationFrame(raf);
       } else {
-        // 卡片已挂载（在不同 Agent 之间切换）：直接切换内容，保持展开，不闪烁
-        setMountedAgent(targetAgent);
         setCardVisible(true);
       }
-    } else if (mountedAgent) {
+    } else if (detailsMounted) {
       // 目标消失且卡片当前仍挂载：先触发 CSS 优雅淡出，动画结束后才卸载 DOM
       setCardVisible(false);
       closeTimerRef.current = setTimeout(() => {
-        setMountedAgent(null);
+        setDetailsMounted(false);
         closeTimerRef.current = null;
       }, 160); // 160ms 优雅淡出动画时长
     }
-  }, [targetAgent, mountedAgent, isEdgeTab]);
+  }, [detailsHovered, detailsMounted, isEdgeTab]);
 
   // 物理窗口展开/收起单一来源：卡片挂载或右键菜单打开即扩宽，二者都关闭才收起。
   useEffect(() => {
-    syncExpandedToMain(!isEdgeTab && (!!mountedAgent || contextMenu.visible));
-  }, [mountedAgent, contextMenu.visible, isEdgeTab, syncExpandedToMain]);
+    syncExpandedToMain(!isEdgeTab && (detailsMounted || contextMenu.visible));
+  }, [detailsMounted, contextMenu.visible, isEdgeTab, syncExpandedToMain]);
 
   // 清理所有定时器
   useEffect(() => {
@@ -219,12 +208,12 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
     leaveTimerRef.current = setTimeout(() => {
       if (draggingRef.current) return;
       if (stateRef.current?.edgePeekActive) {
-        setHoveredAgent(null);
+        setDetailsHovered(false);
         closeContextMenu();
         window.codeisland?.setMinibarEdgePeek?.(false);
         return;
       }
-      setHoveredAgent(null);
+      setDetailsHovered(false);
     }, 250);
   };
 
@@ -244,8 +233,8 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
     if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     setContextMenu((prev) => ({ ...prev, visible: false }));
-    setHoveredAgent(null);
-    setMountedAgent(null);
+    setDetailsHovered(false);
+    setDetailsMounted(false);
     setCardVisible(false);
     draggingRef.current = true;
     window.codeisland?.notifyDragStart?.();
@@ -277,20 +266,20 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
         closeContextMenu();
         return;
       }
-        setHoveredAgent(null);
+        setDetailsHovered(false);
     }
   };
 
   const handleClose = () => {
-    setHoveredAgent(null);
+    setDetailsHovered(false);
     closeContextMenu();
     window.codeisland?.closeMinibar?.();
   };
 
   // 切换为边缘标签微型模式
   const handleCollapseToEdgeTab = () => {
-    setHoveredAgent(null);
-    setMountedAgent(null);
+    setDetailsHovered(false);
+    setDetailsMounted(false);
     setCardVisible(false);
     closeContextMenu();
     window.codeisland?.setMinibarDisplayMode?.('edge-tab');
@@ -336,8 +325,6 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
   };
 
   const quotas = state?.quotas;
-  const activeKeyForCard = mountedAgent;
-  const currentAgentConfig = agentConfigs.find((config) => config.key === activeKeyForCard);
   const renderContextMenu = () => (
     <div role="menu" aria-label="悬浮窗个性化菜单"
       className="fixed z-[100] minibar-context-menu overflow-y-auto custom-scrollbar" data-appearance={preferences.appearance}
@@ -410,7 +397,7 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
     <div ref={containerRef} data-theme={theme} className="w-full h-full relative select-none minibar-sidebar-container outline-none"
       onMouseEnter={handleInteractiveMouseEnter} onMouseLeave={handleContainerMouseLeave}
       onContextMenu={handleContextMenu} onKeyDown={handleKeyDown} tabIndex={0} role="region" aria-label="Agent 额度悬浮组件">
-      {currentAgentConfig && (
+      {detailsMounted && (
         <div className={`nexo-traffic-details-panel minibar-card-anim ${cardVisible ? 'opacity-100' : 'opacity-0'}`}
           style={{ position: 'absolute', width: DETAIL_WIDTH, height: DETAIL_HEIGHT,
             top: isHorizontal ? (dockAtTop ? dockOffset.y + dockSize.height + DETAIL_GAP : dockOffset.y - DETAIL_HEIGHT - DETAIL_GAP) : dockOffset.y + dockSize.height - CAPSULE_GUTTER - DETAIL_HEIGHT,
@@ -419,8 +406,8 @@ export const MiniBar: React.FC<MiniBarProps> = ({ theme = 'dark' }) => {
           <MiniBarDetails quotas={quotas} opacity={bgOpacity} textTheme={preferences.detailTextTheme} appearance={preferences.appearance} />
         </div>
       )}
-      <MiniBarDock agents={['codex']} quotas={quotas} traffic={state?.traffic} showStatusText={preferences.showStatusText} appearance={preferences.appearance} dockSide={dockSide} opacity={bgOpacity} offset={dockOffset}
-        selectedAgent={targetAgent} onAgentDoubleClick={() => { void window.pulse?.openCodexWindow().catch(console.warn); }} onAgentEnter={setHoveredAgent} onAgentLeave={() => setHoveredAgent(null)} onDragStart={handleDragRegionPointerDown} onMouseEnter={handleInteractiveMouseEnter} onMouseLeave={handleContainerMouseLeave} />
+      <MiniBarDock quotas={quotas} traffic={state?.traffic} showStatusText={preferences.showStatusText} appearance={preferences.appearance} dockSide={dockSide} opacity={bgOpacity} offset={dockOffset}
+        detailsOpen={detailsHovered} onAgentDoubleClick={() => { void window.pulse?.openCodexWindow().catch(console.warn); }} onAgentEnter={() => setDetailsHovered(true)} onAgentLeave={() => setDetailsHovered(false)} onDragStart={handleDragRegionPointerDown} onMouseEnter={handleInteractiveMouseEnter} onMouseLeave={handleContainerMouseLeave} />
       {contextMenu.visible && renderContextMenu()}
     </div>
   );

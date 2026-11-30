@@ -16,11 +16,13 @@ test('Request cost separates cache hits and writes and counts reasoning inside o
   assert.equal(estimateRequestUsd('unknown-model', tokens(10)), null);
   assert.equal(estimateRequestUsd('gpt-6.1-sol', tokens(100, 101)), null);
   assert.equal(estimateRequestUsd('gpt-6.1-sol', tokens(NaN)), null);
+  assert.equal(estimateRequestUsd('gpt-6.2-astra', tokens(100000, 70000, 10000, 10000)),
+    (20000 * 8 + 70000 * 0.4 + 10000 * 10 + 10000 * 40) / 1e6);
 });
 
 test('Long-context API equivalent uses whole-request multipliers', () => {
   assert.equal(estimateRequestUsd('gpt-6.1-sol', tokens(272000, 200000, 100)), (72000 * 2 + 200000 * 0.1 + 100 * 10) / 1e6);
-  assert.equal(estimateRequestUsd('gpt-6.1-sol-2026-10-01', tokens(300000, 200000, 100)), ((100000 * 2 + 200000 * 0.1) * 2 + 100 * 10 * 1.5) / 1e6);
+  assert.equal(estimateRequestUsd('gpt-6.2-sol-2026-11-30', tokens(300000, 200000, 100)), ((100000 * 2 + 200000 * 0.1) * 2 + 100 * 10 * 1.5) / 1e6);
 });
 
 test('Daily logs deduplicate repeated cumulative snapshots and copied fork prefixes', async () => {
@@ -30,13 +32,13 @@ test('Daily logs deduplicate repeated cumulative snapshots and copied fork prefi
   const first = new Date(2026, 10, 6, 1).toISOString();
   const second = new Date(2026, 10, 6, 2).toISOString();
   const record = (timestamp, total, last) => ({ timestamp, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: total, last_token_usage: last } } });
-  const context = { type: 'turn_context', payload: { model: 'gpt-6.1-sol', turn_id: 'same-inherited-turn' } };
+  const context = { type: 'turn_context', payload: { model: 'gpt-6.2-sol', turn_id: 'same-inherited-turn' } };
   const earlier = record(before, tokens(100, 10, 10), tokens(100, 10, 10));
   const current = record(first, tokens(300, 60, 30), tokens(200, 50, 20));
   const unknown = record(second, tokens(400, 60, 40), tokens(100, 0, 10));
   try {
     fs.writeFileSync(path.join(dir, 'original.jsonl'), [context, earlier, current, current,
-      { type: 'turn_context', payload: { model: 'unknown', turn_id: 'second' } }, unknown].map(JSON.stringify).join('\n'));
+      { type: 'turn_context', payload: { model: 'codex-auto-review', turn_id: 'second' } }, unknown].map(JSON.stringify).join('\n'));
     fs.writeFileSync(path.join(dir, 'fork.jsonl'), [context, earlier, current].map(JSON.stringify).join('\n'));
     for (const file of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, file), now, now);
     const result = await collectDailyUsage([dir], now, 7);
@@ -46,7 +48,7 @@ test('Daily logs deduplicate repeated cumulative snapshots and copied fork prefi
     assert.equal(result.pricedRequests, 1);
     assert.equal(result.unpricedRequests, 1);
     assert.equal(result.incomplete, true);
-    assert.equal(result.usd, estimateRequestUsd('gpt-6.1-sol', tokens(200, 50, 20)));
+    assert.equal(result.usd, (150 * 2 + 50 * 0.1 + 20 * 10) / 1e6);
     assert.equal(result.cny, result.usd * 7);
     assert.equal(result.date, '2026-11-06');
     assert.equal((await collectDailyUsage([path.join(dir, 'absent')], now, 7)).cny, null);

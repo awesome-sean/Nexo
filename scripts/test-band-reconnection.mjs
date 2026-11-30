@@ -17,6 +17,7 @@ const bridgeCode = compile('src/main/services/pulse-core-bridge.ts');
 function fixture() {
   const ipc = new Map(), timeouts = new Map(), intervals = new Map();
   let timerId = 0, valid = true, startFailure = false, startGate = null;
+  let now = Date.now();
   class Client extends EventEmitter {
     connected = false;
     calls = [];
@@ -35,6 +36,7 @@ function fixture() {
   const client = new Client();
   const module = {exports:{}};
   vm.runInNewContext(bridgeCode,{module,exports:module.exports,console,process,Buffer,
+    Date: { now: () => now },
     setTimeout:(fn,delay)=>{const id=++timerId;timeouts.set(id,{fn,delay});return id;},clearTimeout:id=>timeouts.delete(id),
     setInterval:(fn,delay)=>{const id=++timerId;intervals.set(id,{fn,delay});return id;},clearInterval:id=>intervals.delete(id),
     require(name) {
@@ -50,6 +52,7 @@ function fixture() {
   const bridge = new module.exports.PulseCoreBridge(client);
   bridge.attach(null);
   return {bridge,client,timeouts,intervals,invoke:name=>ipc.get(name)(),setValid:value=>{valid=value;},setStartFailure:value=>{startFailure=value;},setStartGate:value=>{startGate=value;},
+    advanceTime(ms) { now += ms; },
     async runRetry(){const [id,timer]=timeouts.entries().next().value;timeouts.delete(id);timer.fn();await flush();return timer.delay;},
     async poll(){await [...intervals.values()][0].fn();await flush();},
   };
@@ -196,7 +199,7 @@ test('Bluetooth message send failures are contained while the next handshake can
   bridge.stop();
 });
 
-test('opens Nexo once and suppresses rapid relaunches after a reboot or flapping link', async () => {
+test('opens Nexo once per manual connection session, even after a long Bluetooth or daemon outage', async () => {
   const f = fixture();
   await f.bridge.connectBand('manual-connect');
   assert.equal(f.client.calls.filter(m => m === 'device.app.launch').length, 0);
@@ -210,8 +213,17 @@ test('opens Nexo once and suppresses rapid relaunches after a reboot or flapping
   f.client.emit('device.state', { state: { protocolState: 'ready' } });
   await flush();
   assert.equal(f.client.calls.filter(m => m === 'device.app.launch').length, 1);
-  f.bridge.lastAppLaunchAt = Date.now() - 120_001;
+  f.advanceTime(600_000);
   f.client.emit('device.state', { state: { protocolState: 'disconnected' } });
+  f.client.emit('disconnected');
+  f.client.emit('connected');
+  f.client.emit('device.state', { state: { protocolState: 'ready' } });
+  await flush();
+  assert.equal(f.client.calls.filter(m => m === 'device.app.launch').length, 1);
+
+  await f.invoke('pulse:band:disconnect');
+  await f.invoke('pulse:band:connect');
+  f.client.status = { connected: true, protocolState: 'ready' };
   f.client.emit('device.state', { state: { protocolState: 'ready' } });
   await flush();
   assert.equal(f.client.calls.filter(m => m === 'device.app.launch').length, 2);
@@ -227,5 +239,37 @@ test('an already authenticated device opens Nexo without requiring a new Bluetoo
   f.client.emit('device.state', { state: { protocolState: 'ready' } });
   await flush();
   assert.equal(f.client.calls.filter(method => method === 'device.app.launch').length, 1);
+  f.bridge.detach();
+});
+
+test('a failed first launch can retry after recovery without reopening a running app', async () => {
+  const f = fixture();
+  await f.invoke('pulse:band:connect');
+  const call = f.client.call.bind(f.client);
+  const launchCount = () => f.client.calls.filter(method => method === 'device.app.launch').length;
+  f.client.call = async (method, ...args) => {
+    const result = await call(method, ...args);
+    if (method === 'device.app.launch' && launchCount() === 1) throw new Error('Bluetooth disconnected');
+    return result;
+  };
+  const emit = async (protocolState) => {
+    f.client.status = { connected: protocolState === 'ready', protocolState };
+    f.client.emit('device.state', { state: { protocolState } });
+    await flush();
+  };
+
+  await emit('ready');
+  await emit('disconnected');
+  await emit('ready');
+  assert.equal(launchCount(), 1);
+
+  f.advanceTime(120_000);
+  await f.poll();
+  assert.equal(launchCount(), 2);
+
+  await emit('disconnected');
+  f.advanceTime(120_000);
+  await emit('ready');
+  assert.equal(launchCount(), 2);
   f.bridge.detach();
 });

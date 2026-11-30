@@ -1,5 +1,5 @@
 <template>
-  <div class="screen" style="{{screenStyle}}" onclick="handleTap" onlongpress="exitApp">
+  <div class="screen" style="{{screenStyle}}" onclick="handleTap">
     <div class="dashboard" if="{{!showExpression}}" style="{{screenStyle}}">
       <image class="statusDot" src="{{statusDot}}" style="{{statusDotStyle}}"></image>
       <image class="hour1" src="{{hour1}}" style="{{hour1Style}}"></image>
@@ -82,7 +82,6 @@
 
 <script>
 import interconnect from '@system.interconnect';
-import router from '@system.router';
 import brightness from '@system.brightness';
 import device from '@system.device';
 import vibrator from '@system.vibrator';
@@ -488,13 +487,6 @@ export default {
     // Keep the existing transport and timers instead of leaking another set.
     if (visible) return;
     visible = true;
-    lastBackAt = null;
-    lastTapAt = null;
-    waitingForApproval = false;
-    completionViewUntil = 0;
-    completionServerExpiry = null;
-    this.showExpression = false;
-    this.stopExpressionAnimation();
     this.applyViewport(192, 490);
     try {
       device.getInfo({ success: info => {
@@ -502,7 +494,7 @@ export default {
       } });
     } catch (error) { console.warn('[Nexo] 使用默认屏幕尺寸'); }
     keepScreenAwake(true);
-    this.updateDisplay();
+    this.startExpressionAnimation();
     startup = setTimeout(() => { startup = null; this.openTransport(); }, 2000);
     let seconds = 0;
     tick = setInterval(() => {
@@ -511,20 +503,15 @@ export default {
       if (seconds % (ready ? 15 : 5) === 0) this.refresh();
     }, 1000);
   },
-  onHide() { this.stop(); },
+  onHide() { this.pause(); },
   onDestroy() { this.stop(); },
-  stop() {
+  pause() {
+    if (!visible) return;
     visible = false;
     lastBackAt = null;
     lastTapAt = null;
-    waitingForApproval = false;
-    completionViewUntil = 0;
-    completionServerExpiry = null;
-    this.showExpression = false;
     this.stopExpressionAnimation();
     this.cancelVibrationSequence();
-    lastTraffic = null;
-    this.statusDot = ROOT + 'status-idle.png';
     keepScreenAwake(false);
     clearInterval(tick);
     clearTimeout(startup);
@@ -534,7 +521,15 @@ export default {
     nextTransportAttemptAt = 0;
     transportRetryMs = 5000;
   },
-  exitApp() { this.stop(); router.back(); },
+  stop() {
+    this.pause();
+    waitingForApproval = false;
+    completionViewUntil = 0;
+    completionServerExpiry = null;
+    this.showExpression = false;
+    lastTraffic = null;
+    this.statusDot = ROOT + 'status-idle.png';
+  },
   onBackPress() {
     if (!visible) return true;
     const now = Date.now();
@@ -795,12 +790,11 @@ export default {
           }
         } catch (error) { this.resetTransport(); }
       };
-      connection.onerror = () => { if (visible && generation === transportGeneration) this.resetTransport(); };
-      connection.onclose = () => {
-        if (!visible || generation !== transportGeneration) return;
-        this.resetTransport();
-        this.updateDisplay();
+      const onTransportLost = () => {
+        if (visible && generation === transportGeneration) this.resetTransport();
       };
+      connection.onerror = onTransportLost;
+      connection.onclose = onTransportLost;
       this.handshake();
     } catch (error) { this.resetTransport(); }
   },

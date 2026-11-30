@@ -7,10 +7,12 @@ import type { DailyUsage } from '../../common/daily-usage.ts';
 import { getCoreLocalAppData } from './pulse-core-client.ts';
 import { pushError } from './error-log.ts';
 
-// USD per million tokens, Standard API equivalent. Verified 2026-11-06.
+// USD per million tokens, Standard API equivalent. GPT-6.2 rates verified 2026-11-30.
 // https://developers.openai.com/api/docs/pricing
 // Cache writes use the published 30-minute retention price.
 const PRICES: Record<string, { input: number; cached: number; write: number; output: number; long: boolean }> = {
+  'gpt-6.2-astra': { input: 8, cached: 0.4, write: 10, output: 40, long: true },
+  'gpt-6.2-sol': { input: 2, cached: 0.1, write: 2.5, output: 10, long: true },
   'gpt-6.1-sol': { input: 2, cached: 0.1, write: 2.5, output: 10, long: true },
   'gpt-6.1-terra': { input: 1, cached: 0.05, write: 1.25, output: 5, long: true },
   'gpt-6-astra': { input: 10, cached: 1, write: 12.5, output: 50, long: true },

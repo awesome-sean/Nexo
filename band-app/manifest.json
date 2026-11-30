@@ -1,16 +1,13 @@
 {
   "package": "com.codeisland.band",
   "name": "Nexo",
-  "versionName": "1.0.3",
-  "versionCode": 4,
+  "versionName": "1.0.4",
+  "versionCode": 5,
   "minPlatformVersion": 1000,
   "icon": "/common/icon-nexo-100.png",
   "features": [
     {
       "name": "system.interconnect"
-    },
-    {
-      "name": "system.router"
     },
     {
       "name": "system.brightness"
@@ -33,6 +30,7 @@
     "entry": "pages/index",
     "pages": {
       "pages/index": {
+        "launchMode": "singleTask",
         "component": "index"
       }
     }

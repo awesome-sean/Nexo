@@ -6,7 +6,8 @@ import {resolveMiniBarSettings} from '../src/common/minibar-settings.ts';
 
 test('legacy multi-Agent settings migrate to one GPT without custom API sources',()=>{
  const settings=resolveMiniBarSettings({visibleAgents:['claude','antigravity','custom-api'],customAgents:[{id:'custom-api',name:'Old API',icon:'custom',color:'#000000',source:'api'}],capsuleScale:1.25,backgroundOpacity:.7});
- assert.deepEqual(settings.visibleAgents,['codex']);assert.deepEqual(settings.customAgents,[]);
+ assert.equal(Object.hasOwn(settings,'visibleAgents'),false);
+ assert.equal(Object.hasOwn(settings,'customAgents'),false);
  assert.equal(settings.capsuleScale,1.25);assert.equal(settings.backgroundOpacity,.7);
 });
 test('the shipped main bundle has no other AI collectors or third-party source handlers',()=>{

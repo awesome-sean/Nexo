@@ -66,8 +66,15 @@ test('repeated foreground events reuse timers and hide releases them', () => {
 
 test('companion disconnect keeps the local page alive and retries with backoff', () => {
   const f = page();
+  f.context.clock = new Date(2026, 10, 30, 14, 25).getTime();
+  vm.runInContext('Date = class extends Date { constructor() { super(clock); } static now() { return clock; } }', f.context);
   f.page.onShow();
   f.runTimerAt(2000);
+  f.connection.onmessage({ data: { tag: '__hs__' } });
+  f.connection.onmessage({ data: { tag: 'fetch', id: f.sent.at(-1).id, resp: { ok: true, body: {
+    limits: { codex: { pct5h: 25, authoritative: true, sampledAt: f.context.clock } },
+  } } } });
+  assert.match(f.page.fiveImage, /ring-five-75\.png$/);
   const intervals = f.intervals.size;
   f.connection.onclose({code:1006});
   assert.equal(f.intervals.size, intervals);
@@ -78,9 +85,15 @@ test('companion disconnect keeps the local page alive and retries with backoff',
   const sent = f.sent.length;
   f.page.refresh();
   assert.equal(f.sent.length, sent);
-  vm.runInContext('nextTransportAttemptAt = 0', f.context);
+  f.context.clock += 60_000;
+  [...f.intervals.values()][0].fn();
+  assert.match(f.page.minute2, /clock-6\.png$/);
+  assert.match(f.page.fiveImage, /ring-five-unknown\.png$/);
+  assert.deepEqual(f.screenRequests, [true]);
   f.page.refresh();
   assert.equal(f.sent.length, sent + 1);
+  f.connection.onmessage({ data: { tag: '__hs__' } });
+  assert.equal(f.sent.at(-1).tag, 'fetch');
   f.page.onDestroy();
 });
 
@@ -241,12 +254,14 @@ test('Desk display requests screen-on while visible and releases on hide, exit a
   p.onShow();
   p.onHide();
   p.onShow();
-  p.exitApp();
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.onBackPress(), false);
   p.onDestroy();
-  assert.deepEqual(screenRequests,[true,false,true,false,false]);
+  assert.deepEqual(screenRequests,[true,false,true,false]);
   for (const file of ['band-app/src/manifest.json','band-app/manifest.json']) {
     const manifest = JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'));
     assert.ok(manifest.features.some(feature=>feature.name==='system.brightness'));
+    assert.equal(manifest.router.pages[manifest.router.entry].launchMode, 'singleTask');
   }
 });
 
@@ -314,11 +329,14 @@ test('double taps switch pages, ignore single or slow taps and clean up on hide'
     doubleTap();assert.equal(p.showExpression,true);assert.equal(animationCount(),1);
   }
   p.onHide();assert.equal(intervals.size,0);
-  p.onShow();tap();assert.equal(p.showExpression,false);
+  p.onShow();assert.equal(p.showExpression,true);assert.equal(animationCount(),1);
   tap();assert.equal(p.showExpression,true);
-  p.exitApp();assert.equal(intervals.size,0);
+  tap();assert.equal(p.showExpression,false);
+  assert.equal(p.onBackPress(),true);
+  assert.equal(p.onBackPress(),false);assert.equal(intervals.size,0);
   const ux=fs.readFileSync(new URL('../band-app/src/pages/index/index.ux',import.meta.url),'utf8');
   assert.match(ux,/onclick="handleTap"/);
+  assert.doesNotMatch(ux,/onlongpress=/);
 });
 
 test('waiting opens expressions once, respects double taps and returns to time when execution resumes', () => {
@@ -449,7 +467,8 @@ test('resuming or exiting cancels pending pulses and old responses cannot replay
   p.receiveTraffic(null);
   p.receiveTraffic({state: 'waiting', sampledAt: now + 4});
   assert.equal(vibrations.length, 2);
-  p.exitApp();
+  assert.equal(p.onBackPress(), true);
+  assert.equal(p.onBackPress(), false);
   assert.equal(timers.size, 0);
   p.receiveTraffic({state: 'done', sampledAt: now + 5});
   assert.equal(vibrations.length, 2);
