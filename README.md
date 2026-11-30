@@ -3,7 +3,7 @@
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/nexo-logo-dark.svg" />
     <img src="assets/desktop-mark.svg" width="88" height="88" alt="Nexo Logo" />
   </picture>
-  <h1>Nexo</h1>
+  <h1>Nexo-codex</h1>
   <p>通过 Windows 桌面悬浮窗或小米手环桌搭，查看 ChatGPT/Codex 额度与任务状态。</p>
   <p>开源项目持续更新中，欢迎关注与反馈。</p>
 </div>
